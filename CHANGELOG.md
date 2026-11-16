@@ -1,41 +1,45 @@
 # Changelog
 
+
+## [0.3.1] - 2026-11-16
+- Translate the README and changelog into English.
+
 ## [0.3.0] - 2026-10-11
 
-### Ajouts
-- Ajout de `atan(x)` (infaillible : `atan(±∞) = ±π/2`, `atan(NaN) = NaN`).
-- Dépendance à [`embedded-f32-sqrt`](https://crates.io/crates/embedded-f32-sqrt) `0.2` pour la racine carrée.
-- Constantes `consts::FRAC_PI_4` et `consts::FRAC_2_PI`.
-- Tests par balayage dense contre `f64` (sin, cos, atan, asin, acos, quatre quadrants, ±0, grands arguments).
+### Added
+- Add `atan(x)` (infallible: `atan(±∞) = ±π/2`, `atan(NaN) = NaN`).
+- Add [`embedded-f32-sqrt`](https://crates.io/crates/embedded-f32-sqrt) `0.2` for square roots.
+- Add the `consts::FRAC_PI_4` and `consts::FRAC_2_PI` constants.
+- Add dense sweep tests against `f64` (sin, cos, atan, asin, acos, four quadrants, ±0, and large arguments).
 
-### Changements
-- **Précision** : l'approximation de Bhaskara I (erreur ~1,6·10⁻³) est remplacée par une réduction d'argument par quadrant (Cody-Waite) et des polynômes minimax, pour une erreur de l'ordre de 10⁻⁷.
-- `sincos` ne fait plus qu'une seule réduction d'argument ; `sin` et `cos` ont chacun un chemin direct (fini `cos(x) = sin(x + π/2)`).
-- `atan2` utilise un polynôme minimax avec réduction à `[0, tan(π/8)]` et gère `±0.0` via `is_sign_negative()`.
-- `asin` utilise `(1-x)(1+x)` au lieu de `1-x²` ; `acos` utilise `atan2(sqrt(1-x²), x)` au lieu de `π/2 - asin(x)` (plus d'annulation catastrophique près de ±1).
-- `tan` / `cot` détectent les pôles avec un seuil (`1e-7`) au lieu de `== 0.0` : `tan(PI/2)` renvoie désormais `Err(Undefined)`.
-- `asin` / `acos` renvoient explicitement `Err(NonFiniteValue)` pour NaN / ±∞.
-- Les arguments avec `|x| > 8192` sont d'abord réduits par `x % TAU` (résultat borné, précision réduite).
-- `TrigError` est marqué `#[non_exhaustive]`.
-- `#![deny(missing_docs)]` remplace `#![warn(missing_docs)]`.
-- `#[inline]` sur toute l'API publique.
+### Changed
+- **Accuracy**: replace the Bhaskara I approximation (error ~1.6·10⁻³) with quadrant-based argument reduction (Cody–Waite) and minimax polynomials, bringing the error to around 10⁻⁷.
+- `sincos` now performs only one argument reduction; `sin` and `cos` each have a direct path (`cos(x) = sin(x + π/2)` is now finite).
+- `atan2` uses a minimax polynomial with reduction to `[0, tan(π/8)]` and handles `±0.0` via `is_sign_negative()`.
+- `asin` uses `(1-x)(1+x)` instead of `1-x²`; `acos` uses `atan2(sqrt(1-x²), x)` instead of `π/2 - asin(x)` (avoiding catastrophic cancellation near ±1).
+- `tan` / `cot` detect poles using a threshold (`1e-7`) instead of `== 0.0`: `tan(PI/2)` now returns `Err(Undefined)`.
+- `asin` / `acos` explicitly return `Err(NonFiniteValue)` for NaN / ±∞.
+- Arguments where `|x| > 8192` are first reduced using `x % TAU` (bounded result, reduced precision).
+- Mark `TrigError` as `#[non_exhaustive]`.
+- Replace `#![warn(missing_docs)]` with `#![deny(missing_docs)]`.
+- Add `#[inline]` to the entire public API.
 
-### Retraits
-- Suppression de la branche `x.sqrt()` (cible ARM + `vfp2`) : `f32::sqrt` n'existe pas dans `core`. Le README n'annonce donc plus d'usage de l'instruction `VSQRT` ni de flags `target-feature`.
-- La bibliothèque n'est plus « zéro dépendance » : elle dépend de `embedded-f32-sqrt`.
+### Removed
+- Remove the `x.sqrt()` branch (ARM target + `vfp2`): `f32::sqrt` is not available in `core`. The README therefore no longer claims to use the `VSQRT` instruction or `target-feature` flags.
+- The library is no longer "zero-dependency": it now depends on `embedded-f32-sqrt`.
 
 ### Documentation
-- README réécrit : précision réelle, comportement aux limites, suppression des mentions de Bhaskara / McCutcheon et de la tolérance 2·10⁻³.
+- Rewrite the README to document actual accuracy and edge-case behavior, removing references to Bhaskara / McCutcheon and the 2·10⁻³ tolerance.
 
 ## [0.2.0] - 2026-07-20
 
-### Ajouts
-- Ajout de la fonction `tan(x)` avec gestion d’erreurs pour les valeurs non finies et les singularités.
-- Ajout de la fonction `cot(x)` pour le calcul de la cotangente avec gestion d’erreurs.
-- Ajout de la fonction `sincos(x)` pour obtenir simultanément sinus et cosinus.
-- Amélioration de la documentation publique avec un exemple d’utilisation plus complet.
-- Mise à jour des métadonnées du crate pour refléter la nouvelle API.
+### Added
+- Add the `tan(x)` function with error handling for non-finite values and singularities.
+- Add the `cot(x)` function for calculating the cotangent, with error handling.
+- Add the `sincos(x)` function to compute sine and cosine simultaneously.
+- Improve the public documentation with a more complete usage example.
+- Update the crate metadata to reflect the new API.
 
-### Améliorations
-- Documentation du README enrichie pour couvrir les nouvelles fonctions.
-- Meilleure visibilité des capacités de la bibliothèque pour les applications embarquées `no_std`.
+### Improved
+- Expand the README documentation to cover the new functions.
+- Improve visibility into the library's capabilities for `no_std` embedded applications.

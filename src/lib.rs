@@ -1,78 +1,78 @@
 // Copyright (C) 2026 Jorge Andre Castro
-// Licence : GNU GPL v2 ou ultérieure
+// License: GNU GPL v2 or later
 
-// `cfg_attr(not(test), no_std)` : les tests tournent sur l'hôte avec `std`
-// (nécessaire pour comparer à `f64::sin`, etc.), la bibliothèque reste `no_std`.
+// `cfg_attr(not(test), no_std)`: tests run on the host with `std`
+// (needed to compare against `f64::sin`, etc.); the library remains `no_std`.
 #![cfg_attr(not(test), no_std)]
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
 //! # embedded-trig-f32
 //!
-//! Trigonométrie `f32` pour systèmes embarqués `no_std`.
+//! `f32` trigonometry for `no_std` embedded systems.
 //!
-//! - Réduction d'argument par quadrant (Cody-Waite), une seule fois par appel.
-//! - Polynômes minimax (type Cephes) : erreur absolue ~1e-7 pour `sin`/`cos`/`atan`.
-//! - Racine carrée fournie par [`embedded-f32-sqrt`](https://crates.io/crates/embedded-f32-sqrt).
+//! - Quadrant-based argument reduction (Cody–Waite), performed once per call.
+//! - Cephes-style minimax polynomials: absolute error ~1e-7 for `sin`/`cos`/`atan`.
+//! - Square root provided by [`embedded-f32-sqrt`](https://crates.io/crates/embedded-f32-sqrt).
 //!
-//! ## Précision et domaine
+//! ## Accuracy and range
 //!
-//! `sin`, `cos`, `sincos` : précision maximale pour `|x| <= 8192`. Au-delà,
-//! l'argument est d'abord réduit par `x % TAU` : le résultat reste borné dans
-//! `[-1, 1]` mais perd en précision (inévitable en `f32`).
+//! `sin`, `cos`, and `sincos`: maximum accuracy for `|x| <= 8192`. Beyond this,
+//! the argument is first reduced using `x % TAU`: the result remains bounded
+//! in `[-1, 1]` but loses precision (an inherent limitation of `f32`).
 
 use embedded_f32_sqrt::sqrt as fsqrt;
 
-/// Constantes mathématiques pré-calculées.
+/// Precomputed mathematical constants.
 pub mod consts {
-    /// La constante PI.
+    /// The constant PI.
     pub const PI: f32 = core::f32::consts::PI;
-    /// La constante TAU (2*PI).
+    /// The constant TAU (2*PI).
     pub const TAU: f32 = core::f32::consts::TAU;
-    /// La constante PI/2.
+    /// The constant PI/2.
     pub const FRAC_PI_2: f32 = core::f32::consts::FRAC_PI_2;
-    /// La constante PI/4.
+    /// The constant PI/4.
     pub const FRAC_PI_4: f32 = core::f32::consts::FRAC_PI_4;
-    /// La constante 2/PI.
+    /// The constant 2/PI.
     pub const FRAC_2_PI: f32 = core::f32::consts::FRAC_2_PI;
 }
 
-/// Erreurs de domaine ou de calcul.
+/// Domain or calculation errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TrigError {
-    /// L'argument dépasse les limites autorisées (ex: asin(1.1)).
+    /// The argument is outside the allowed range (e.g. `asin(1.1)`).
     DomainError,
-    /// Résultat indéfini (ex: tan(PI/2), atan2(0, 0)).
+    /// The result is undefined (e.g. `tan(PI/2)`, `atan2(0, 0)`).
     Undefined,
-    /// Valeur d'entrée non finie (NaN ou Infini).
+    /// The input is non-finite (NaN or infinity).
     NonFiniteValue,
 }
 
 // ─────────────────────────────────────────────────────────────
-//  Outils internes
+//  Internal helpers
 // ─────────────────────────────────────────────────────────────
 
-/// Au-delà, `q * P1` n'est plus exact et la réduction perd sa précision.
+/// Beyond this value, `q * P1` is no longer exact and reduction loses accuracy.
 const MAX_ACCURATE_ARG: f32 = 8192.0;
 
-/// Seuil sous lequel cos (ou sin) est considéré nul pour `tan` (ou `cot`).
-/// `cos(PI/2)` en f32 vaut ~ -4.4e-8, jamais exactement 0.
+/// Threshold below which cos (or sin) is considered zero for `tan` (or `cot`).
+/// `cos(PI/2)` in `f32` is ~ -4.4e-8, never exactly zero.
 const POLE_EPS: f32 = 1.0e-7;
 
-// PI/2 découpé en trois constantes (Cody-Waite).
+// PI/2 split into three constants (Cody–Waite).
 const P1: f32 = 1.570_312_5;
 const P2: f32 = 4.837_512_97e-4;
 const P3: f32 = 7.549_789_95e-8;
 
 const TAN_PI_8: f32 = 0.414_213_57;
 
-/// Réduit `x` en `(r, q)` avec `x ≈ q·π/2 + r`, `r ∈ [-π/4, π/4]`, `q mod 4`.
+/// Reduces `x` to `(r, q)` such that `x ≈ q·π/2 + r`, `r ∈ [-π/4, π/4]`, `q mod 4`.
 #[inline]
 fn reduce(x: f32) -> (f32, u8) {
     let x = if x.abs() > MAX_ACCURATE_ARG { x % consts::TAU } else { x };
     let half = if x < 0.0 { -0.5 } else { 0.5 };
-    let q = (x * consts::FRAC_2_PI + half) as i32; // arrondi au plus proche
+    let q = (x * consts::FRAC_2_PI + half) as i32; // round to nearest
     let qf = q as f32;
     let r = ((x - qf * P1) - qf * P2) - qf * P3;
     (r, (q & 3) as u8)
@@ -90,14 +90,14 @@ fn cos_poly(r: f32) -> f32 {
     1.0 - 0.5 * z + z * z * ((2.443_315_7e-5 * z - 1.388_731_6e-3) * z + 4.166_664_6e-2)
 }
 
-/// atan sur `[0, tan(π/8)]` (polynôme minimax).
+/// `atan` on `[0, tan(π/8)]` (minimax polynomial).
 #[inline]
 fn atan_poly(x: f32) -> f32 {
     let z = x * x;
     (((8.053_744_5e-2 * z - 1.387_768_6e-1) * z + 1.997_771_1e-1) * z - 3.333_295e-1) * z * x + x
 }
 
-/// atan sur `[0, 1]`.
+/// `atan` on `[0, 1]`.
 #[inline]
 fn atan_unit(a: f32) -> f32 {
     if a > TAN_PI_8 {
@@ -107,17 +107,17 @@ fn atan_unit(a: f32) -> f32 {
     }
 }
 
-/// `sqrt` via `embedded-f32-sqrt`; l'argument est toujours >= 0 ici.
+/// `sqrt` via `embedded-f32-sqrt`; the argument is always >= 0 here.
 #[inline]
 fn sqrt_pos(x: f32) -> f32 {
     fsqrt(x).unwrap_or(0.0)
 }
 
 // ─────────────────────────────────────────────────────────────
-//  API publique
+//  Public API
 // ─────────────────────────────────────────────────────────────
 
-/// Calcule le sinus (radians). Renvoie `NaN` si `x` n'est pas fini.
+/// Computes the sine (radians). Returns `NaN` if `x` is non-finite.
 #[inline]
 pub fn sin(x: f32) -> f32 {
     if !x.is_finite() {
@@ -132,7 +132,7 @@ pub fn sin(x: f32) -> f32 {
     }
 }
 
-/// Calcule le cosinus (radians). Renvoie `NaN` si `x` n'est pas fini.
+/// Computes the cosine (radians). Returns `NaN` if `x` is non-finite.
 #[inline]
 pub fn cos(x: f32) -> f32 {
     if !x.is_finite() {
@@ -147,7 +147,7 @@ pub fn cos(x: f32) -> f32 {
     }
 }
 
-/// Calcule sinus et cosinus avec **une seule** réduction d'argument.
+/// Computes sine and cosine using **a single** argument reduction.
 #[inline]
 pub fn sincos(x: f32) -> (f32, f32) {
     if !x.is_finite() {
@@ -163,11 +163,11 @@ pub fn sincos(x: f32) -> (f32, f32) {
     }
 }
 
-/// Calcule la tangente.
+/// Computes the tangent.
 ///
 /// # Errors
-/// - [`TrigError::NonFiniteValue`] si `x` est NaN ou infini.
-/// - [`TrigError::Undefined`] si `x` est (numériquement) un multiple impair de π/2.
+/// - [`TrigError::NonFiniteValue`] if `x` is NaN or infinite.
+/// - [`TrigError::Undefined`] if `x` is (numerically) an odd multiple of π/2.
 #[inline]
 pub fn tan(x: f32) -> Result<f32, TrigError> {
     if !x.is_finite() {
@@ -180,11 +180,11 @@ pub fn tan(x: f32) -> Result<f32, TrigError> {
     Ok(s / c)
 }
 
-/// Calcule la cotangente.
+/// Computes the cotangent.
 ///
 /// # Errors
-/// - [`TrigError::NonFiniteValue`] si `x` est NaN ou infini.
-/// - [`TrigError::Undefined`] si `x` est (numériquement) un multiple de π.
+/// - [`TrigError::NonFiniteValue`] if `x` is NaN or infinite.
+/// - [`TrigError::Undefined`] if `x` is (numerically) a multiple of π.
 #[inline]
 pub fn cot(x: f32) -> Result<f32, TrigError> {
     if !x.is_finite() {
@@ -197,9 +197,9 @@ pub fn cot(x: f32) -> Result<f32, TrigError> {
     Ok(c / s)
 }
 
-/// Calcule l'arc tangente, résultat dans `[-π/2, π/2]`.
+/// Computes the arctangent, with a result in `[-π/2, π/2]`.
 ///
-/// Infaillible : `atan(±∞) = ±π/2`, `atan(NaN) = NaN`.
+/// Infallible: `atan(±∞) = ±π/2`, `atan(NaN) = NaN`.
 #[inline]
 pub fn atan(x: f32) -> f32 {
     if x.is_nan() {
@@ -214,11 +214,11 @@ pub fn atan(x: f32) -> f32 {
     if x.is_sign_negative() { -r } else { r }
 }
 
-/// Calcule l'arc tangente de `y / x` en tenant compte du quadrant, résultat dans `[-π, π]`.
+/// Computes the arctangent of `y / x`, accounting for the quadrant; result in `[-π, π]`.
 ///
 /// # Errors
-/// - [`TrigError::NonFiniteValue`] si `x` ou `y` n'est pas fini.
-/// - [`TrigError::Undefined`] si `x == 0` et `y == 0` (la `std` renvoie 0 ici).
+/// - [`TrigError::NonFiniteValue`] if `x` or `y` is non-finite.
+/// - [`TrigError::Undefined`] if `x == 0` and `y == 0` (the standard library returns 0 here).
 #[inline]
 pub fn atan2(y: f32, x: f32) -> Result<f32, TrigError> {
     if !y.is_finite() || !x.is_finite() {
@@ -245,11 +245,11 @@ pub fn atan2(y: f32, x: f32) -> Result<f32, TrigError> {
     Ok(r)
 }
 
-/// Calcule l'arc sinus, résultat dans `[-π/2, π/2]`.
+/// Computes the arcsine, with a result in `[-π/2, π/2]`.
 ///
 /// # Errors
-/// - [`TrigError::NonFiniteValue`] si `x` est NaN ou infini.
-/// - [`TrigError::DomainError`] si `|x| > 1`.
+/// - [`TrigError::NonFiniteValue`] if `x` is NaN or infinite.
+/// - [`TrigError::DomainError`] if `|x| > 1`.
 #[inline]
 pub fn asin(x: f32) -> Result<f32, TrigError> {
     if !x.is_finite() {
@@ -264,15 +264,15 @@ pub fn asin(x: f32) -> Result<f32, TrigError> {
     if x == -1.0 {
         return Ok(-consts::FRAC_PI_2);
     }
-    // (1-x)(1+x) évite la perte de précision de 1 - x² près de ±1.
+    // (1-x)(1+x) avoids the loss of precision of 1 - x² near ±1.
     atan2(x, sqrt_pos((1.0 - x) * (1.0 + x)))
 }
 
-/// Calcule l'arc cosinus, résultat dans `[0, π]`.
+/// Computes the arccosine, with a result in `[0, π]`.
 ///
 /// # Errors
-/// - [`TrigError::NonFiniteValue`] si `x` est NaN ou infini.
-/// - [`TrigError::DomainError`] si `|x| > 1`.
+/// - [`TrigError::NonFiniteValue`] if `x` is NaN or infinite.
+/// - [`TrigError::DomainError`] if `|x| > 1`.
 #[inline]
 pub fn acos(x: f32) -> Result<f32, TrigError> {
     if !x.is_finite() {
@@ -281,8 +281,8 @@ pub fn acos(x: f32) -> Result<f32, TrigError> {
     if !(-1.0..=1.0).contains(&x) {
         return Err(TrigError::DomainError);
     }
-    // atan2(sqrt(1-x²), x) : pas d'annulation catastrophique près de x = 1
-    // (contrairement à π/2 - asin(x)).
+    // atan2(sqrt(1-x²), x): avoids catastrophic cancellation near x = 1
+    // (unlike π/2 - asin(x)).
     atan2(sqrt_pos((1.0 - x) * (1.0 + x)), x)
 }
 
@@ -291,7 +291,7 @@ mod tests {
     use super::*;
     use core::f32::consts::PI;
 
-    /// Tolérance de départ : à resserrer après avoir mesuré l'erreur max réelle.
+    /// Initial tolerance: tighten after measuring the actual maximum error.
     const EPS: f32 = 1e-6;
 
     fn max_err(lo: f32, hi: f32, n: u32, f: impl Fn(f32) -> f32, reference: impl Fn(f64) -> f64) -> f32 {
@@ -309,9 +309,9 @@ mod tests {
     #[test]
     fn sweep_sin_cos() {
         let e = max_err(-100.0, 100.0, 200_000, sin, f64::sin);
-        assert!(e < EPS, "sin: erreur max = {e}");
+        assert!(e < EPS, "sin: max error = {e}");
         let e = max_err(-100.0, 100.0, 200_000, cos, f64::cos);
-        assert!(e < EPS, "cos: erreur max = {e}");
+        assert!(e < EPS, "cos: max error = {e}");
     }
 
     #[test]
@@ -327,7 +327,7 @@ mod tests {
     #[test]
     fn sweep_atan() {
         let e = max_err(-50.0, 50.0, 100_000, atan, f64::atan);
-        assert!(e < EPS, "atan: erreur max = {e}");
+        assert!(e < EPS, "atan: max error = {e}");
     }
 
     #[test]
@@ -335,7 +335,7 @@ mod tests {
         for &(y, x) in &[(1.0f32, 1.0f32), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0), (0.0, -1.0), (-0.0, -1.0), (1.0, 0.0), (-1.0, 0.0), (3.0, 0.5)] {
             let got = atan2(y, x).unwrap();
             let want = (y as f64).atan2(x as f64) as f32;
-            assert!((got - want).abs() < EPS, "atan2({y},{x}) = {got}, attendu {want}");
+            assert!((got - want).abs() < EPS, "atan2({y},{x}) = {got}, expected {want}");
         }
         assert_eq!(atan2(0.0, 0.0), Err(TrigError::Undefined));
         assert_eq!(atan2(f32::NAN, 1.0), Err(TrigError::NonFiniteValue));

@@ -1,13 +1,12 @@
-//! Mesure de l'erreur de chaque fonction contre une référence `f64`.
+//! Measures each function's error against an `f64` reference.
 //!
-//! Lancer avec :  cargo test --test accuracy -- --nocapture
+//! Run with: `cargo test --test accuracy -- --nocapture`
 //!
-//! Fichier à placer dans `tests/accuracy.rs` (test d'intégration : aucune
-//! modification de `src/lib.rs` nécessaire).
+//! Integration test in `tests/accuracy.rs`: no changes to `src/lib.rs` are needed.
 
 use embedded_trig_f32::*;
 
-/// Position de `f` sur une échelle entière ordonnée (pour compter les ULP).
+/// Maps `f` to an ordered integer scale (for counting ULPs).
 fn ordered(f: f32) -> i32 {
     let b = f.to_bits() as i32;
     if b < 0 { i32::MIN.wrapping_sub(b) } else { b }
@@ -17,7 +16,7 @@ fn ulp_dist(a: f32, b: f32) -> u32 {
     (ordered(a) as i64 - ordered(b) as i64).unsigned_abs() as u32
 }
 
-/// Balaye `[lo, hi]` en `n` points et affiche l'erreur max absolue et en ULP.
+/// Sweeps `[lo, hi]` at `n` points and prints the maximum absolute and ULP errors.
 fn sweep(
     name: &str,
     lo: f32,
@@ -50,14 +49,14 @@ fn sweep(
     }
 
     println!(
-        "{name:<22} abs max = {max_abs:.3e} (x = {at_abs:>10.4})   ULP max = {max_ulp:>5} (x = {at_ulp:>10.4})   ignorés = {skipped}"
+        "{name:<22} abs max = {max_abs:.3e} (x = {at_abs:>10.4})   ULP max = {max_ulp:>5} (x = {at_ulp:>10.4})   skipped = {skipped}"
     );
 }
 
 #[test]
 fn accuracy_report() {
     println!();
-    println!("── Erreur vs f64 (référence exacte sur l'entrée f32) ──");
+    println!("── Error vs f64 (exact reference for the f32 input) ──");
 
     sweep("sin  [-100, 100]", -100.0, 100.0, 400_000, |x| Some(sin(x)), f64::sin);
     sweep("cos  [-100, 100]", -100.0, 100.0, 400_000, |x| Some(cos(x)), f64::cos);
@@ -66,7 +65,7 @@ fn accuracy_report() {
     sweep("sincos.0 [-10, 10]", -10.0, 10.0, 200_000, |x| Some(sincos(x).0), f64::sin);
     sweep("sincos.1 [-10, 10]", -10.0, 10.0, 200_000, |x| Some(sincos(x).1), f64::cos);
 
-    // tan / cot : on reste à distance des pôles pour que l'erreur absolue ait un sens.
+    // tan / cot: stay away from poles so the absolute error remains meaningful.
     sweep("tan  [-1.4, 1.4]", -1.4, 1.4, 200_000, |x| tan(x).ok(), f64::tan);
     sweep("cot  [0.2, 2.9]", 0.2, 2.9, 200_000, |x| cot(x).ok(), |x| 1.0 / x.tan());
 
@@ -78,7 +77,7 @@ fn accuracy_report() {
     sweep("asin [0.99, 1]", 0.99, 1.0, 100_000, |x| asin(x).ok(), f64::asin);
     sweep("acos [0.99, 1]", 0.99, 1.0, 100_000, |x| acos(x).ok(), f64::acos);
 
-    // atan2 : on balaye l'angle θ ∈ [-π, π] et on reconstruit (y, x) = (sin θ, cos θ).
+    // atan2: sweep the angle θ ∈ [-π, π] and reconstruct (y, x) = (sin θ, cos θ).
     sweep(
         "atan2 (angle -π..π)",
         -3.14,
@@ -89,7 +88,7 @@ fn accuracy_report() {
             atan2(y, x).ok()
         },
         |t| {
-            // Référence sur les mêmes (y, x) arrondis en f32.
+            // Reference using the same (y, x) values rounded to f32.
             let (y, x) = ((t.sin() as f32) as f64, (t.cos() as f32) as f64);
             y.atan2(x)
         },
