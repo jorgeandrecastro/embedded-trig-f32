@@ -1,7 +1,8 @@
 # embedded-trig-f32
 
 [![Crate](https://img.shields.io/badge/rust-no__std-orange.svg)]()
-[![License](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)]()
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20or%20Apache--2.0-blue.svg)](https://opensource.org/licenses/MIT)
+[![docs.rs](https://docs.rs/embedded-trig-f32/badge.svg)](https://docs.rs/embedded-trig-f32)
 [![Target](https://img.shields.io/badge/target-Cortex--M0%2B%20%7C%20M4F%20%7C%20M33%20%7C%20M7-green.svg)]()
 
 **embedded-trig-f32** is a **pure Rust** library of `f32` trigonometric functions for `no_std` embedded systems. It uses neither `libm` nor `micromath`; its only dependency is the companion crate [`embedded-f32-sqrt`](https://crates.io/crates/embedded-f32-sqrt) for square roots.
@@ -20,7 +21,7 @@ Version 0.3 replaces the Bhaskara I approximation with **quadrant-based argument
 
 ```toml
 [dependencies]
-embedded-trig-f32 = "0.3"
+embedded-trig-f32 = "0.4"
 ```
 
 No special build options are required. For a target with an FPU (RP2350, STM32, etc.), simply use the corresponding `hard-float` target, such as `thumbv8m.main-none-eabihf` or `thumbv7em-none-eabihf`.
@@ -109,8 +110,16 @@ The tests run on the host machine with `std`; the library itself remains `no_std
 
 ---
 
-## ⚖️ License
+## 🛡️ License
 
-This program is free software; you may redistribute it and/or modify it under the terms of the GNU General Public License (GPL), version 2 or later.
+Licensed under either of:
 
-**Copyright (C) 2026 Jorge Andre Castro**
+    MIT license (http://opensource.org/licenses/MIT)
+
+    Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0)
+
+at your option.
+
+## 🦅 About
+
+Developed by Jorge Andre Castro.
